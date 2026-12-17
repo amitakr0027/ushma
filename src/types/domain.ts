@@ -8,7 +8,7 @@ export type RequestUrgency = "LOW" | "MEDIUM" | "HIGH" | "CRITICAL";
 export type RequestStatus = "OPEN" | "MATCHED" | "ALLOCATED" | "IN_DELIVERY" | "FULFILLED" | "CANCELLED";
 export type ReservationStatus = "CLAIMED" | "PICKED_UP" | "IN_TRANSIT" | "DELIVERED" | "CANCELLED";
 export type PickupStatus = "PENDING" | "PICKED_UP";
-export type DeliveryStatus = "NOT_DELIVERED" | "IN_TRANSIT" | "DELIVERED" | "CONFIRMED";
+export type DeliveryStatus = "NOT_DELIVERED" | "PICKED_UP" | "IN_TRANSIT" | "DELIVERED" | "CONFIRMED";
 
 export interface User {
   id: string;
@@ -79,11 +79,10 @@ export interface Delivery {
   receivedAt?: string;
 }
 
-export interface DemoWorkspace {
+export interface WorkspaceSnapshot {
   donations: Donation[];
   inventory: Inventory[];
   requests: ShelterRequest[];
   reservations: Reservation[];
   deliveries: Delivery[];
-  proofFileNames: Record<string, string>;
 }

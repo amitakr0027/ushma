@@ -1,23 +1,11 @@
 "use client";
 
-import { createContext, useCallback, useMemo, useState, type ReactNode } from "react";
+import { useCallback, useMemo, useState, type ReactNode } from "react";
 import { createInitialDemoWorkspace } from "@/lib/demo-data";
-import type { CreateDonationInput, CreateRequestInput } from "@/services/contracts";
-import type { DeliveryStatus, DemoWorkspace, Donation, Inventory, Reservation, ShelterRequest } from "@/types";
-
-export type DemoActionResult = { ok: true; message: string } | { ok: false; message: string };
-
-interface DemoWorkspaceContextValue {
-  workspace: DemoWorkspace;
-  addDonation(input: CreateDonationInput): void;
-  addRequest(input: CreateRequestInput): DemoActionResult;
-  claimAssignment(requestId: string): DemoActionResult;
-  updateDelivery(deliveryId: string, status: Exclude<DeliveryStatus, "CONFIRMED">): DemoActionResult;
-  attachProof(deliveryId: string, fileName: string): DemoActionResult;
-  confirmReceipt(deliveryId: string): DemoActionResult;
-}
-
-export const DemoWorkspaceContext = createContext<DemoWorkspaceContextValue | null>(null);
+import type { CreateDonationInput, CreateRequestInput } from "@/lib/services/contracts";
+import { WorkspaceContext } from "@/components/workspace/WorkspaceContext";
+import type { WorkspaceActionResult } from "@/lib/services/workspace";
+import type { DeliveryStatus, Donation, Inventory, Reservation, ShelterRequest } from "@/types";
 
 function makeId(prefix: string) {
   return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
@@ -41,7 +29,7 @@ export function DemoWorkspaceProvider({ children }: { children: ReactNode }) {
     setWorkspace((current) => ({ ...current, donations: [donation, ...current.donations], inventory: [inventory, ...current.inventory] }));
   }, []);
 
-  const addRequest = useCallback((input: CreateRequestInput): DemoActionResult => {
+  const addRequest = useCallback((input: CreateRequestInput): WorkspaceActionResult => {
     const match = workspace.inventory.find((item) => item.itemType === input.itemType && item.availableQuantity > 0);
     const created: ShelterRequest = {
       id: makeId("demo-request"), shelterId: "demo-shelter", itemType: input.itemType,
@@ -54,7 +42,7 @@ export function DemoWorkspaceProvider({ children }: { children: ReactNode }) {
     return { ok: true, message: created.status === "MATCHED" ? "Request added to the demo queue and matched by item type." : "Request added to the demo queue. Matching inventory is not available yet." };
   }, [workspace.inventory]);
 
-  const claimAssignment = useCallback((requestId: string): DemoActionResult => {
+  const claimAssignment = useCallback((requestId: string): WorkspaceActionResult => {
     const request = workspace.requests.find((item) => item.id === requestId && item.status === "MATCHED");
     const inventory = request?.matchedInventoryId ? workspace.inventory.find((item) => item.id === request.matchedInventoryId) : undefined;
     if (!request || !inventory || inventory.availableQuantity < 1) {
@@ -87,7 +75,7 @@ export function DemoWorkspaceProvider({ children }: { children: ReactNode }) {
     return { ok: true, message: "Assignment reserved in this demo session. Inventory was adjusted in the preview only." };
   }, [workspace.inventory, workspace.requests]);
 
-  const updateDelivery = useCallback((deliveryId: string, status: Exclude<DeliveryStatus, "CONFIRMED">): DemoActionResult => {
+  const updateDelivery = useCallback((deliveryId: string, status: Exclude<DeliveryStatus, "CONFIRMED">): WorkspaceActionResult => {
     const delivery = workspace.deliveries.find((item) => item.id === deliveryId);
     if (!delivery) return { ok: false, message: "Demo delivery was not found." };
     const reservation = workspace.reservations.find((item) => item.id === delivery.reservationId);
@@ -101,20 +89,14 @@ export function DemoWorkspaceProvider({ children }: { children: ReactNode }) {
           ? current.reservations.map((item) => item.id === reservation.id ? { ...item, status: status === "PICKED_UP" ? "PICKED_UP" : status === "IN_TRANSIT" ? "IN_TRANSIT" : "DELIVERED" } : item)
           : current.reservations,
         requests: reservation && status === "DELIVERED"
-          ? current.requests.map((item) => item.id === reservation.requestId ? { ...item, status: "FULFILLED" } : item)
+          ? current.requests.map((item) => item.id === reservation.requestId ? { ...item, status: "IN_DELIVERY" } : item)
           : current.requests,
       };
     });
     return { ok: true, message: "Delivery status updated in the demo session." };
   }, [workspace.deliveries, workspace.reservations]);
 
-  const attachProof = useCallback((deliveryId: string, fileName: string): DemoActionResult => {
-    if (!fileName) return { ok: false, message: "Choose an image to preview." };
-    setWorkspace((current) => ({ ...current, proofFileNames: { ...current.proofFileNames, [deliveryId]: fileName } }));
-    return { ok: true, message: "Image selected for this demo only. It was not uploaded." };
-  }, []);
-
-  const confirmReceipt = useCallback((deliveryId: string): DemoActionResult => {
+  const confirmReceipt = useCallback((deliveryId: string): WorkspaceActionResult => {
     const delivery = workspace.deliveries.find((item) => item.id === deliveryId && item.deliveryStatus === "DELIVERED");
     if (!delivery) return { ok: false, message: "Mark this demo delivery complete before confirming receipt." };
     const reservation = workspace.reservations.find((item) => item.id === delivery.reservationId);
@@ -128,6 +110,6 @@ export function DemoWorkspaceProvider({ children }: { children: ReactNode }) {
     return { ok: true, message: "Receipt confirmed in the demo session." };
   }, [workspace.deliveries, workspace.reservations]);
 
-  const value = useMemo(() => ({ workspace, addDonation, addRequest, claimAssignment, updateDelivery, attachProof, confirmReceipt }), [workspace, addDonation, addRequest, claimAssignment, updateDelivery, attachProof, confirmReceipt]);
-  return <DemoWorkspaceContext.Provider value={value}>{children}</DemoWorkspaceContext.Provider>;
+  const value = useMemo(() => ({ workspace, addDonation, addRequest, claimAssignment, updateDelivery, confirmReceipt }), [workspace, addDonation, addRequest, claimAssignment, updateDelivery, confirmReceipt]);
+  return <WorkspaceContext.Provider value={value}>{children}</WorkspaceContext.Provider>;
 }

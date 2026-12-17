@@ -1,8 +1,12 @@
-import type { CreateDonationInput, CreateRequestInput } from "@/services/contracts";
+import type { CreateDonationInput, CreateRequestInput } from "@/lib/services/contracts";
+import { ITEM_CATEGORIES } from "@/types";
 
 export type ValidationResult<T> = { ok: true; value: T } | { ok: false; message: string };
 
 export function validateDonation(input: CreateDonationInput): ValidationResult<CreateDonationInput> {
+  if (!ITEM_CATEGORIES.includes(input.itemType) || !["NEW", "GOOD", "GENTLY_USED"].includes(input.condition)) {
+    return { ok: false, message: "Choose a valid winter item category and condition." };
+  }
   if (!Number.isInteger(input.quantity) || input.quantity < 1 || input.quantity > 999) {
     return { ok: false, message: "Enter an item quantity from 1 to 999." };
   }
@@ -13,6 +17,9 @@ export function validateDonation(input: CreateDonationInput): ValidationResult<C
 }
 
 export function validateRequest(input: CreateRequestInput): ValidationResult<CreateRequestInput> {
+  if (!ITEM_CATEGORIES.includes(input.itemType) || !["LOW", "MEDIUM", "HIGH", "CRITICAL"].includes(input.urgency)) {
+    return { ok: false, message: "Choose a valid winter item category and urgency." };
+  }
   if (!Number.isInteger(input.requestedQuantity) || input.requestedQuantity < 1 || input.requestedQuantity > 999) {
     return { ok: false, message: "Enter a requested quantity from 1 to 999." };
   }

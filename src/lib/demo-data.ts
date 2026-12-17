@@ -1,8 +1,8 @@
-import type { DemoWorkspace } from "@/types";
+import type { WorkspaceSnapshot } from "@/types";
 
 export const DEMO_NOW = "2026-12-17T08:00:00.000Z";
 
-export function createInitialDemoWorkspace(): DemoWorkspace {
+export function createInitialDemoWorkspace(): WorkspaceSnapshot {
   return {
     donations: [
       { id: "donation-demo-1", donorId: "demo-donor", itemType: "BLANKETS", quantity: 24, allocatedQuantity: 6, condition: "GOOD", pickupLocation: "Indiranagar, Bengaluru", status: "PARTIALLY_ALLOCATED", createdAt: DEMO_NOW },
@@ -20,7 +20,6 @@ export function createInitialDemoWorkspace(): DemoWorkspace {
     deliveries: [
       { id: "delivery-demo-1", reservationId: "reservation-demo-1", pickupStatus: "PICKED_UP", deliveryStatus: "IN_TRANSIT" },
     ],
-    proofFileNames: {},
   };
 }
 

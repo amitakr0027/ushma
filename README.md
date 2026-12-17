@@ -4,9 +4,9 @@
 
 ## What is in this workspace
 
-The current implementation is a responsive product preview: a public landing page, how-it-works explainer, sample community board, sample impact figures and a contribution form. The form updates the board in browser memory so the interaction can be tried without an account. It does not send or save a real donation. Sample listings and impact numbers are labelled as illustrative.
+The public landing page remains intact. The app also includes sign-in and registration preview screens plus workspaces for donors, shelters, volunteers and administrators. The dashboards share a session-only demo workspace so the main donor → shelter → volunteer → receipt flow can be previewed across routes. Changes reset on reload and are not sent to a service. Sample records and all admin totals are labelled as demo data.
 
-The workspace started empty. This first pass establishes the visual system and responsive experience; it does not yet implement the requested Cognito login, secured APIs, DynamoDB, S3, role dashboards, matching, reservations or delivery workflow. No AWS services have been created or deployed.
+There is no authentication, authorization, durable storage or AWS integration yet. Login and registration do not create sessions or accounts. Dashboard routes are intentionally open previews, not protected routes. The demo matching and allocation behavior runs in browser memory and does not provide the atomicity or security guarantees required in production. No AWS services have been created or deployed.
 
 ## Local development
 
@@ -17,7 +17,7 @@ npm install
 npm run dev
 ```
 
-Open http://localhost:3000. The layout is designed for screens from 320px upward, including touch-sized controls, a mobile navigation menu, stacked content and compact community cards. On wider screens, the same content opens into multi-column layouts.
+Open http://localhost:3000. The public and application layouts use responsive rules for mobile, tablet and desktop screens. Dashboard tables turn into labelled cards on narrow screens, and the sidebar becomes a keyboard-accessible mobile drawer.
 
 Other project commands:
 
@@ -34,9 +34,29 @@ npm run build
 4. Use the community filter to switch between all sample listings and available listings.
 5. Resize to a narrow phone width and open the menu to check the mobile layout.
 
+### Donor → shelter → volunteer → receipt
+
+1. Open `/dashboard/donor`, add a donation (for example, **Jackets**) and a pickup location.
+2. Open `/dashboard/shelter`, create a request for the same category, then review its category match.
+3. Open `/dashboard/volunteer`, claim the matched assignment, and advance it through pickup, transit and delivered.
+4. Choose an image file if you want to see the proof selection state. The image stays local and is not uploaded.
+5. Open `/dashboard/shelter` and confirm receipt. Check the changed status in the volunteer and donor previews.
+6. Open `/dashboard/admin` to review illustrative aggregate numbers and the current preview inventory.
+
+Reloading the page resets every preview interaction. Use `/dashboard` to choose any role. `/login` and `/register` show the future entry screens; submitting them explains that Cognito is disconnected and never sends credentials.
+
+## Frontend and integration boundaries
+
+- Domain models live in `src/types`; workflow validation and UTC formatting are under `src/lib`.
+- `AuthProvider` in `src/lib/auth` defines the Cognito-facing contract without a fake sign-in implementation.
+- `UshmaService` in `src/lib/services/contracts.ts` is the typed application API. `createUshmaApiService` maps it to future API Gateway endpoints through `src/lib/api/client.ts`.
+- Dashboard views depend on the `WorkspaceStore` view-model contract through `useWorkspace`. `DemoWorkspaceProvider` supplies the session-only preview implementation; a production provider can adapt `UshmaService` without changing the role screens.
+- The API client reads only `NEXT_PUBLIC_API_URL` and accepts an access-token provider. Lambda must verify the Cognito identity, role, ownership and request schema on every protected operation.
+- Proof selection is a local filename preview. The S3 contract expects a short-lived upload URL; this project does not request or use one yet.
+
 ## Design and accessibility
 
-The interface uses warm cream and muted terracotta with quiet sage and blue accents. It preserves visible keyboard focus, uses touch-sized controls, traps and restores focus for the contribution dialog, closes the dialog with Escape, includes reduced-motion support, and reflows the community list for small touch screens. Decorative artwork is drawn with CSS, so the page does not rely on remote image assets.
+The interface uses warm cream and muted terracotta with quiet sage and blue accents. It preserves visible keyboard focus, uses touch-sized controls, traps and restores focus in dialogs and the mobile drawer, closes them with Escape, includes reduced-motion support, and reflows tables into labelled cards. Decorative landing artwork is drawn with CSS, so the public page does not rely on remote images.
 
 ## Planned production architecture
 
@@ -56,4 +76,4 @@ flowchart LR
 
 ## AWS and deployment
 
-There is no deployed environment or AWS infrastructure in this workspace yet. The intended region from the brief is `ap-south-1` (Mumbai). Before provisioning cloud resources, confirm their expected cost and configure AWS access. `.env.example` contains public client configuration placeholders only; it contains no credentials.
+There is no deployed environment or AWS infrastructure in this workspace yet. The intended region from the brief is `ap-south-1` (Mumbai). Before provisioning cloud resources, confirm their expected cost and configure AWS access. `.env.example` contains public client configuration placeholders only; it contains no credentials. Cognito, API Gateway, Lambda, DynamoDB, S3, authoritative matching and atomic inventory reservations remain future integration work.
