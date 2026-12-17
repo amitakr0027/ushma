@@ -1,23 +1,35 @@
 export const ITEM_CATEGORIES = ["BLANKETS", "JACKETS", "SWEATERS", "OTHER"] as const;
 export type ItemCategory = (typeof ITEM_CATEGORIES)[number];
 
-export type UserRole = "DONOR" | "SHELTER" | "VOLUNTEER" | "ADMIN";
+export const USER_ROLES = ["DONOR", "SHELTER", "VOLUNTEER", "ADMIN"] as const;
+export type UserRole = (typeof USER_ROLES)[number];
+export type SelfAssignableRole = Exclude<UserRole, "ADMIN">;
+export type AccountStatus = "PENDING" | "ACTIVE" | "SUSPENDED";
 export type DonationCondition = "NEW" | "GENTLY_USED" | "GOOD";
 export type DonationStatus = "AVAILABLE" | "PARTIALLY_ALLOCATED" | "ALLOCATED" | "DELIVERED";
 export type RequestUrgency = "LOW" | "MEDIUM" | "HIGH" | "CRITICAL";
-export type RequestStatus = "OPEN" | "MATCHED" | "ALLOCATED" | "IN_DELIVERY" | "FULFILLED" | "CANCELLED";
-export type ReservationStatus = "CLAIMED" | "PICKED_UP" | "IN_TRANSIT" | "DELIVERED" | "CANCELLED";
-export type PickupStatus = "PENDING" | "PICKED_UP";
-export type DeliveryStatus = "NOT_DELIVERED" | "PICKED_UP" | "IN_TRANSIT" | "DELIVERED" | "CONFIRMED";
+export type RequestStatus = "OPEN" | "PARTIALLY_RESERVED" | "PARTIALLY_FULFILLED" | "IN_DELIVERY" | "FULFILLED" | "CANCELLED";
+export type ReservationStatus = "CLAIMED" | "PICKED_UP" | "IN_TRANSIT" | "DELIVERED" | "CONFIRMED" | "CANCELLED";
+export type DeliveryStatus = "PENDING" | "PICKED_UP" | "IN_TRANSIT" | "DELIVERED" | "CONFIRMED";
+
+export interface ServiceLocation {
+  /** Normalized neighborhood/service area used for matching, not a precise private address. */
+  serviceArea: string;
+  /** Private handoff instructions. Do not expose in public matching results. */
+  instructions?: string;
+}
 
 export interface User {
   id: string;
   name: string;
   email: string;
   role: UserRole;
+  accountStatus: AccountStatus;
   organizationName?: string;
-  location?: string;
+  location?: ServiceLocation;
   createdAt: string;
+  updatedAt: string;
+  version: number;
 }
 
 export interface Donation {
@@ -27,9 +39,11 @@ export interface Donation {
   quantity: number;
   allocatedQuantity: number;
   condition: DonationCondition;
-  pickupLocation: string;
+  pickupLocation: ServiceLocation;
   status: DonationStatus;
   createdAt: string;
+  updatedAt: string;
+  version: number;
 }
 
 export interface Inventory {
@@ -40,43 +54,59 @@ export interface Inventory {
   totalQuantity: number;
   availableQuantity: number;
   condition: DonationCondition;
-  pickupLocation: string;
+  pickupLocation: ServiceLocation;
   status: "AVAILABLE" | "PARTIALLY_RESERVED" | "RESERVED";
   createdAt: string;
+  updatedAt: string;
+  version: number;
 }
+
+/** Read projection for matching; omits private donor pickup instructions. */
+export type InventoryMatch = Omit<Inventory, "pickupLocation"> & {
+  pickupLocation: Pick<ServiceLocation, "serviceArea">;
+};
 
 export interface ShelterRequest {
   id: string;
   shelterId: string;
   itemType: ItemCategory;
   requestedQuantity: number;
+  reservedQuantity: number;
+  fulfilledQuantity: number;
   urgency: RequestUrgency;
   beneficiaryCount: number;
-  location: string;
+  location: ServiceLocation;
   status: RequestStatus;
-  matchedInventoryId?: string;
-  fulfilledQuantity: number;
   createdAt: string;
+  updatedAt: string;
+  version: number;
 }
 
 export interface Reservation {
   id: string;
   inventoryId: string;
   requestId: string;
-  volunteerId: string | null;
+  volunteerId: string;
   quantity: number;
   status: ReservationStatus;
+  deliveryId?: string;
+  operationHash: string;
   createdAt: string;
+  updatedAt: string;
+  version: number;
 }
 
 export interface Delivery {
   id: string;
   reservationId: string;
-  pickupStatus: PickupStatus;
+  volunteerId: string;
   deliveryStatus: DeliveryStatus;
   proofImageKey?: string;
   completedAt?: string;
   receivedAt?: string;
+  createdAt: string;
+  updatedAt: string;
+  version: number;
 }
 
 export interface WorkspaceSnapshot {

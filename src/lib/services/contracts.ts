@@ -1,10 +1,10 @@
-import type { Donation, Inventory, Reservation, ShelterRequest, User, UserRole } from "@/types";
+import type { Delivery, Donation, Inventory, InventoryMatch, Reservation, ServiceLocation, ShelterRequest, User, UserRole } from "@/types";
 
 export interface CreateDonationInput {
   itemType: Donation["itemType"];
   quantity: number;
   condition: Donation["condition"];
-  pickupLocation: string;
+  pickupLocation: ServiceLocation;
 }
 
 export interface CreateRequestInput {
@@ -12,7 +12,35 @@ export interface CreateRequestInput {
   requestedQuantity: number;
   urgency: ShelterRequest["urgency"];
   beneficiaryCount: number;
-  location: string;
+  location: ServiceLocation;
+}
+
+export interface CreateReservationInput {
+  requestId: string;
+  inventoryId: string;
+  quantity: number;
+}
+
+export interface CreateDeliveryInput {
+  reservationId: string;
+}
+
+export type DeliveryProgressStatus = Extract<Delivery["deliveryStatus"], "PICKED_UP" | "IN_TRANSIT" | "DELIVERED">;
+
+export interface UpdateDeliveryStatusInput {
+  deliveryId: string;
+  status: DeliveryProgressStatus;
+  expectedVersion: number;
+}
+
+export interface ConfirmReceiptInput {
+  deliveryId: string;
+  expectedVersion: number;
+}
+
+export interface Page<T> {
+  items: T[];
+  nextToken: string | null;
 }
 
 export interface CreateDeliveryProofUploadInput {
@@ -28,23 +56,25 @@ export interface UshmaService {
     listByRole(role: UserRole): Promise<User[]>;
   };
   donations: {
-    listMine(): Promise<Donation[]>;
-    create(input: CreateDonationInput): Promise<Donation>;
+    listMine(): Promise<Page<Donation>>;
+    create(input: CreateDonationInput, idempotencyKey: string): Promise<{ donation: Donation; inventory: Inventory }>;
   };
   inventory: {
-    listAvailable(itemType?: Inventory["itemType"]): Promise<Inventory[]>;
+    listAvailable(itemType?: Inventory["itemType"]): Promise<Page<InventoryMatch>>;
   };
   requests: {
-    listMine(): Promise<ShelterRequest[]>;
-    create(input: CreateRequestInput): Promise<ShelterRequest>;
+    listMine(): Promise<Page<ShelterRequest>>;
+    create(input: CreateRequestInput, idempotencyKey: string): Promise<ShelterRequest>;
   };
   reservations: {
-    listAvailableAssignments(): Promise<Reservation[]>;
-    claim(requestId: string): Promise<Reservation>;
+    listAvailableAssignments(): Promise<Page<Reservation>>;
+    claim(input: CreateReservationInput, idempotencyKey: string): Promise<Reservation>;
+    cancel(reservationId: string, idempotencyKey: string): Promise<Reservation>;
   };
   delivery: {
-    updateStatus(deliveryId: string, status: "PICKED_UP" | "IN_TRANSIT" | "DELIVERED"): Promise<void>;
+    create(input: CreateDeliveryInput, idempotencyKey: string): Promise<Delivery>;
+    updateStatus(input: UpdateDeliveryStatusInput): Promise<Delivery>;
     createProofUpload(input: CreateDeliveryProofUploadInput): Promise<{ uploadUrl: string; proofImageKey: string }>;
-    confirmReceipt(deliveryId: string): Promise<void>;
+    confirmReceipt(input: ConfirmReceiptInput, idempotencyKey: string): Promise<Delivery>;
   };
 }
