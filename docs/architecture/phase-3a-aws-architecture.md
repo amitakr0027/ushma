@@ -1,5 +1,7 @@
 # USHMA Phase 3A — AWS Architecture Audit
 
+> **Superseded for implementation:** Phase 3B finalizes the selected Amplify Gen 3 hosting approach and the Cognito/API Gateway/DynamoDB architecture. Use [phase-3b-final-aws-architecture.md](./phase-3b-final-aws-architecture.md) as the current plan. This file remains as the Phase 3A audit record.
+
 **Status:** design only. No AWS resources, deployments, credentials, or cloud configuration were created by this audit.  
 **Target region:** `ap-south-1` (Mumbai). Recheck availability and prices for every selected feature before implementation.
 
