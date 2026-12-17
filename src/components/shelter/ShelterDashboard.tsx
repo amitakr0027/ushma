@@ -17,7 +17,7 @@ export function ShelterDashboard() {
   const [error, setError] = useState("");
   const [feedback, setFeedback] = useState("");
   const openRequests = workspace.requests.filter((request) => !["FULFILLED", "CANCELLED"].includes(request.status)).length;
-  const matchedRequests = workspace.requests.filter((request) => request.status === "MATCHED").length;
+  const matchedRequests = workspace.requests.filter((request) => request.requestedQuantity > request.reservedQuantity + request.fulfilledQuantity && workspace.inventory.some((item) => item.itemType === request.itemType && item.availableQuantity > 0)).length;
   const delivered = workspace.deliveries.filter((delivery) => delivery.deliveryStatus === "DELIVERED").length;
 
   function submitRequest(event: FormEvent<HTMLFormElement>) {
@@ -28,7 +28,7 @@ export function ShelterDashboard() {
       requestedQuantity: Number(data.get("requestedQuantity")),
       urgency: String(data.get("urgency")) as RequestUrgency,
       beneficiaryCount: Number(data.get("beneficiaryCount")),
-      location: String(data.get("location") ?? ""),
+      location: { serviceArea: String(data.get("location") ?? "") },
     };
     const result = validateRequest(input);
     if (!result.ok) { setError(result.message); setFeedback(""); return; }
@@ -57,13 +57,13 @@ export function ShelterDashboard() {
             <Button type="submit"><Plus size={15} /> Add demo request</Button>
           </form>
         </Panel>
-        <Panel id="matched-inventory" title="Inventory matches" description="Matches are for preview purposes and are not reserved until a volunteer claims them in the demo flow.">
-          {workspace.inventory.length === 0 ? <EmptyState title="No sample stock yet" description="A donor can add inventory in this same tab’s workspace." action={<a className="inline-app-link" href="/dashboard/donor">Visit donor preview <ArrowRight size={14} /></a>} /> : <div className="match-list">{workspace.inventory.map((item) => <div className="match-row" key={item.id}><div className="match-icon"><Boxes size={17} /></div><div className="match-info"><strong>{categoryLabels[item.itemType]}</strong><span>{item.pickupLocation} · {item.condition.replaceAll("_", " ")}</span></div><div className="match-stock"><strong>{item.availableQuantity}</strong><small>available</small></div></div>)}</div>}
+      <Panel id="matched-inventory" title="Inventory matches" description="Matches are for preview purposes and are not reserved until a volunteer claims them in the demo flow.">
+          {workspace.inventory.length === 0 ? <EmptyState title="No sample stock yet" description="A donor can add inventory in this same tab’s workspace." action={<a className="inline-app-link" href="/dashboard/donor">Visit donor preview <ArrowRight size={14} /></a>} /> : <div className="match-list">{workspace.inventory.map((item) => <div className="match-row" key={item.id}><div className="match-icon"><Boxes size={17} /></div><div className="match-info"><strong>{categoryLabels[item.itemType]}</strong><span>{item.pickupLocation.serviceArea} · {item.condition.replaceAll("_", " ")}</span></div><div className="match-stock"><strong>{item.availableQuantity}</strong><small>available</small></div></div>)}</div>}
           <p className="app-muted-copy">No distance, urgency or beneficiary scoring is used in this frontend preview.</p>
         </Panel>
       </div>
       <Panel id="request-history" title="Request history" description="Requests created by this sample shelter profile." className="table-panel">
-        {workspace.requests.length === 0 ? <EmptyState title="No sample requests" description="Create a supply request to see its preview status here." /> : <div className="responsive-table-wrap"><table className="app-table"><thead><tr><th>Item</th><th>Quantity</th><th>Urgency</th><th>Beneficiaries</th><th>Match</th><th>Status</th></tr></thead><tbody>{workspace.requests.map((request) => <tr key={request.id}><td data-label="Item">{categoryLabels[request.itemType]}</td><td data-label="Quantity">{request.requestedQuantity} requested</td><td data-label="Urgency"><StatusBadge tone={request.urgency === "CRITICAL" || request.urgency === "HIGH" ? "orange" : "neutral"}>{urgencyLabels[request.urgency]}</StatusBadge></td><td data-label="Beneficiaries">{request.beneficiaryCount}</td><td data-label="Match">{request.matchedInventoryId ? "Category match" : "Waiting for stock"}</td><td data-label="Status"><StatusBadge tone={request.status === "FULFILLED" ? "green" : request.status === "OPEN" ? "neutral" : "blue"}>{request.status.replaceAll("_", " ")}</StatusBadge></td></tr>)}</tbody></table></div>}
+        {workspace.requests.length === 0 ? <EmptyState title="No sample requests" description="Create a supply request to see its preview status here." /> : <div className="responsive-table-wrap"><table className="app-table"><thead><tr><th>Item</th><th>Quantity</th><th>Reserved</th><th>Fulfilled</th><th>Urgency</th><th>Beneficiaries</th><th>Match</th><th>Status</th></tr></thead><tbody>{workspace.requests.map((request) => { const hasMatch = workspace.inventory.some((item) => item.itemType === request.itemType && item.availableQuantity > 0); return <tr key={request.id}><td data-label="Item">{categoryLabels[request.itemType]}</td><td data-label="Quantity">{request.requestedQuantity} requested</td><td data-label="Reserved">{request.reservedQuantity}</td><td data-label="Fulfilled">{request.fulfilledQuantity}</td><td data-label="Urgency"><StatusBadge tone={request.urgency === "CRITICAL" || request.urgency === "HIGH" ? "orange" : "neutral"}>{urgencyLabels[request.urgency]}</StatusBadge></td><td data-label="Beneficiaries">{request.beneficiaryCount}</td><td data-label="Match">{hasMatch ? "Category match" : "Waiting for stock"}</td><td data-label="Status"><StatusBadge tone={request.status === "FULFILLED" ? "green" : request.status === "OPEN" ? "neutral" : "blue"}>{request.status.replaceAll("_", " ")}</StatusBadge></td></tr>; })}</tbody></table></div>}
       </Panel>
       <Panel title="Confirm a delivery" description="A shelter receipt confirmation appears only after a volunteer marks a demo delivery complete.">
         {workspace.deliveries.filter((delivery) => delivery.deliveryStatus === "DELIVERED").length === 0 ? <EmptyState title="Nothing ready to confirm" description="When a volunteer preview marks a sample assignment delivered, it will appear here." /> : <div className="confirm-list">{workspace.deliveries.filter((delivery) => delivery.deliveryStatus === "DELIVERED").map((delivery) => <div className="confirm-row" key={delivery.id}><div><strong>Sample delivery</strong><span>Received goods · {delivery.completedAt ? formatUtcDate(delivery.completedAt) : "Today"}</span></div><Button variant="secondary" onClick={() => handleConfirm(delivery.id)}>Confirm receipt <ArrowRight size={14} /></Button></div>)}</div>}

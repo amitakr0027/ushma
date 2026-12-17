@@ -9,6 +9,7 @@ export interface WorkspaceStore {
   addDonation(input: CreateDonationInput): void;
   addRequest(input: CreateRequestInput): WorkspaceActionResult;
   claimAssignment(requestId: string): WorkspaceActionResult;
-  updateDelivery(deliveryId: string, status: Exclude<DeliveryStatus, "CONFIRMED">): WorkspaceActionResult;
+  updateDelivery(deliveryId: string, status: Exclude<DeliveryStatus, "PENDING" | "CONFIRMED">): WorkspaceActionResult;
   confirmReceipt(deliveryId: string): WorkspaceActionResult;
+  cancelReservation(reservationId: string): WorkspaceActionResult;
 }

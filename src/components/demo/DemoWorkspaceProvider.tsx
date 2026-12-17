@@ -5,111 +5,128 @@ import { createInitialDemoWorkspace } from "@/lib/demo-data";
 import type { CreateDonationInput, CreateRequestInput } from "@/lib/services/contracts";
 import { WorkspaceContext } from "@/components/workspace/WorkspaceContext";
 import type { WorkspaceActionResult } from "@/lib/services/workspace";
-import type { DeliveryStatus, Donation, Inventory, Reservation, ShelterRequest } from "@/types";
+import { UshmaError } from "@/lib/errors";
+import { cancelReservation, confirmReceipt as applyReceiptConfirmation, createDelivery, createDonationRecords, createShelterRequest, reserveInventory, transitionDelivery } from "@/lib/domain/workflows";
+import type { AuthenticationContext } from "@/lib/services/repositories";
+import type { DeliveryStatus } from "@/types";
 
-function makeId(prefix: string) {
-  return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+function makeId(prefix: string): string {
+  return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
 }
+
+const ACTORS = {
+  donor: { userId: "demo-donor", role: "DONOR", accountStatus: "ACTIVE", requestId: "demo-request" },
+  shelter: { userId: "demo-shelter", role: "SHELTER", accountStatus: "ACTIVE", requestId: "demo-request" },
+  volunteer: { userId: "demo-volunteer", role: "VOLUNTEER", accountStatus: "ACTIVE", requestId: "demo-request" },
+} satisfies Record<string, AuthenticationContext>;
 
 export function DemoWorkspaceProvider({ children }: { children: ReactNode }) {
   const [workspace, setWorkspace] = useState(createInitialDemoWorkspace);
 
   const addDonation = useCallback((input: CreateDonationInput) => {
-    const id = makeId("demo-donation");
-    const donation: Donation = {
-      id, donorId: "demo-donor", itemType: input.itemType, quantity: input.quantity,
-      allocatedQuantity: 0, condition: input.condition, pickupLocation: input.pickupLocation,
-      status: "AVAILABLE", createdAt: new Date().toISOString(),
-    };
-    const inventory: Inventory = {
-      id: makeId("demo-inventory"), donationId: id, donorId: "demo-donor", itemType: input.itemType,
-      totalQuantity: input.quantity, availableQuantity: input.quantity, condition: input.condition,
-      pickupLocation: input.pickupLocation, status: "AVAILABLE", createdAt: donation.createdAt,
-    };
-    setWorkspace((current) => ({ ...current, donations: [donation, ...current.donations], inventory: [inventory, ...current.inventory] }));
+    const records = createDonationRecords(input, ACTORS.donor, { donationId: makeId("demo-donation"), inventoryId: makeId("demo-inventory") }, new Date().toISOString());
+    setWorkspace((current) => ({ ...current, donations: [records.donation, ...current.donations], inventory: [records.inventory, ...current.inventory] }));
   }, []);
 
   const addRequest = useCallback((input: CreateRequestInput): WorkspaceActionResult => {
-    const match = workspace.inventory.find((item) => item.itemType === input.itemType && item.availableQuantity > 0);
-    const created: ShelterRequest = {
-      id: makeId("demo-request"), shelterId: "demo-shelter", itemType: input.itemType,
-      requestedQuantity: input.requestedQuantity, urgency: input.urgency,
-      beneficiaryCount: input.beneficiaryCount, location: input.location,
-      status: match ? "MATCHED" : "OPEN", matchedInventoryId: match?.id,
-      fulfilledQuantity: 0, createdAt: new Date().toISOString(),
-    };
-    setWorkspace((current) => ({ ...current, requests: [created, ...current.requests] }));
-    return { ok: true, message: created.status === "MATCHED" ? "Request added to the demo queue and matched by item type." : "Request added to the demo queue. Matching inventory is not available yet." };
+    const request = createShelterRequest(input, ACTORS.shelter, makeId("demo-request"), new Date().toISOString());
+    const hasMatch = workspace.inventory.some((item) => item.itemType === request.itemType && item.availableQuantity > 0);
+    setWorkspace((current) => ({ ...current, requests: [request, ...current.requests] }));
+    return { ok: true, message: hasMatch ? "Request added to the demo queue. Matching stock is available to claim." : "Request added to the demo queue. Matching inventory is not available yet." };
   }, [workspace.inventory]);
 
   const claimAssignment = useCallback((requestId: string): WorkspaceActionResult => {
-    const request = workspace.requests.find((item) => item.id === requestId && item.status === "MATCHED");
-    const inventory = request?.matchedInventoryId ? workspace.inventory.find((item) => item.id === request.matchedInventoryId) : undefined;
-    if (!request || !inventory || inventory.availableQuantity < 1) {
-      return { ok: false, message: "This demo assignment is no longer available." };
+    const request = workspace.requests.find((item) => item.id === requestId);
+    const inventory = workspace.inventory.find((item) => item.itemType === request?.itemType && item.availableQuantity > 0);
+    if (!request || !inventory) return { ok: false, message: "This demo assignment is no longer available." };
+    try {
+      const remaining = request.requestedQuantity - request.reservedQuantity - request.fulfilledQuantity;
+      const quantity = Math.min(remaining, inventory.availableQuantity);
+      const reserved = reserveInventory({ inventory, request, reservations: workspace.reservations, actor: ACTORS.volunteer, quantity, reservationId: makeId("demo-reservation"), operationHash: "demo-preview", now: new Date().toISOString() });
+      const delivery = createDelivery(reserved.reservation, ACTORS.volunteer, makeId("demo-delivery"), new Date().toISOString());
+      const reservationWithDelivery = { ...reserved.reservation, deliveryId: delivery.id, updatedAt: delivery.createdAt, version: reserved.reservation.version + 1 };
+      setWorkspace((current) => {
+        const currentInventory = current.inventory.find((item) => item.id === inventory.id);
+        const currentRequest = current.requests.find((item) => item.id === request.id);
+        if (!currentInventory || !currentRequest || currentInventory.version !== inventory.version || currentRequest.version !== request.version) return current;
+        return {
+          ...current,
+          inventory: current.inventory.map((item) => item.id === inventory.id ? reserved.inventory : item),
+          donations: current.donations.map((item) => item.id === inventory.donationId
+            ? { ...item, allocatedQuantity: item.allocatedQuantity + quantity, status: item.allocatedQuantity + quantity >= item.quantity ? "ALLOCATED" : "PARTIALLY_ALLOCATED", updatedAt: reserved.inventory.updatedAt, version: item.version + 1 }
+            : item),
+          requests: current.requests.map((item) => item.id === request.id ? reserved.request : item),
+          reservations: [reservationWithDelivery, ...current.reservations],
+          deliveries: [delivery, ...current.deliveries],
+        };
+      });
+      return { ok: true, message: "Assignment reserved in this demo session. Inventory was adjusted in the preview only." };
+    } catch (error) {
+      return { ok: false, message: error instanceof Error ? error.message : "The demo assignment could not be claimed." };
     }
+  }, [workspace.inventory, workspace.requests, workspace.reservations]);
 
-    const quantity = Math.min(request.requestedQuantity, inventory.availableQuantity);
-    const reservation: Reservation = {
-      id: makeId("demo-reservation"), inventoryId: inventory.id, requestId: request.id,
-      volunteerId: "demo-volunteer", quantity, status: "CLAIMED", createdAt: new Date().toISOString(),
-    };
-    const deliveryId = makeId("demo-delivery");
-    setWorkspace((current) => {
-      const currentInventory = current.inventory.find((item) => item.id === inventory.id);
-      const currentRequest = current.requests.find((item) => item.id === request.id && item.status === "MATCHED");
-      if (!currentInventory || currentInventory.availableQuantity < quantity || !currentRequest) return current;
-      const nextInventory = { ...currentInventory, availableQuantity: currentInventory.availableQuantity - quantity };
-      nextInventory.status = nextInventory.availableQuantity === 0 ? "RESERVED" : "PARTIALLY_RESERVED";
-      return {
-        ...current,
-        inventory: current.inventory.map((item) => item.id === currentInventory.id ? nextInventory : item),
-        donations: current.donations.map((item) => item.id === currentInventory.donationId
-          ? { ...item, allocatedQuantity: item.allocatedQuantity + quantity, status: item.allocatedQuantity + quantity >= item.quantity ? "ALLOCATED" : "PARTIALLY_ALLOCATED" }
-          : item),
-        requests: current.requests.map((item) => item.id === currentRequest.id ? { ...item, status: "ALLOCATED", fulfilledQuantity: quantity } : item),
-        reservations: [reservation, ...current.reservations],
-        deliveries: [{ id: deliveryId, reservationId: reservation.id, pickupStatus: "PENDING", deliveryStatus: "NOT_DELIVERED" }, ...current.deliveries],
-      };
-    });
-    return { ok: true, message: "Assignment reserved in this demo session. Inventory was adjusted in the preview only." };
-  }, [workspace.inventory, workspace.requests]);
-
-  const updateDelivery = useCallback((deliveryId: string, status: Exclude<DeliveryStatus, "CONFIRMED">): WorkspaceActionResult => {
+  const updateDelivery = useCallback((deliveryId: string, status: Exclude<DeliveryStatus, "PENDING" | "CONFIRMED">): WorkspaceActionResult => {
     const delivery = workspace.deliveries.find((item) => item.id === deliveryId);
-    if (!delivery) return { ok: false, message: "Demo delivery was not found." };
-    const reservation = workspace.reservations.find((item) => item.id === delivery.reservationId);
-    setWorkspace((current) => {
-      return {
+    const reservation = delivery && workspace.reservations.find((item) => item.id === delivery.reservationId);
+    if (!delivery || !reservation) return { ok: false, message: "Demo delivery was not found." };
+    try {
+      const updated = transitionDelivery({ delivery, reservation, actor: ACTORS.volunteer, nextStatus: status, now: new Date().toISOString() });
+      setWorkspace((current) => ({
         ...current,
-        deliveries: current.deliveries.map((item) => item.id === deliveryId
-          ? { ...item, pickupStatus: status === "NOT_DELIVERED" ? "PENDING" : "PICKED_UP", deliveryStatus: status, ...(status === "DELIVERED" ? { completedAt: new Date().toISOString() } : {}) }
-          : item),
-        reservations: reservation && status !== "NOT_DELIVERED"
-          ? current.reservations.map((item) => item.id === reservation.id ? { ...item, status: status === "PICKED_UP" ? "PICKED_UP" : status === "IN_TRANSIT" ? "IN_TRANSIT" : "DELIVERED" } : item)
-          : current.reservations,
-        requests: reservation && status === "DELIVERED"
-          ? current.requests.map((item) => item.id === reservation.requestId ? { ...item, status: "IN_DELIVERY" } : item)
-          : current.requests,
-      };
-    });
-    return { ok: true, message: "Delivery status updated in the demo session." };
+        deliveries: current.deliveries.map((item) => item.id === deliveryId ? updated.delivery : item),
+        reservations: current.reservations.map((item) => item.id === reservation.id ? updated.reservation : item),
+      }));
+      return { ok: true, message: "Delivery status updated in the demo session." };
+    } catch (error) {
+      return { ok: false, message: error instanceof Error ? error.message : "The demo delivery could not be updated." };
+    }
   }, [workspace.deliveries, workspace.reservations]);
 
   const confirmReceipt = useCallback((deliveryId: string): WorkspaceActionResult => {
-    const delivery = workspace.deliveries.find((item) => item.id === deliveryId && item.deliveryStatus === "DELIVERED");
-    if (!delivery) return { ok: false, message: "Mark this demo delivery complete before confirming receipt." };
-    const reservation = workspace.reservations.find((item) => item.id === delivery.reservationId);
-    setWorkspace((current) => {
-      return {
+    const delivery = workspace.deliveries.find((item) => item.id === deliveryId);
+    const reservation = delivery && workspace.reservations.find((item) => item.id === delivery.reservationId);
+    const request = reservation && workspace.requests.find((item) => item.id === reservation.requestId);
+    if (!delivery || !reservation || !request) return { ok: false, message: "Demo delivery was not found." };
+    try {
+      const updated = applyReceiptConfirmation({ delivery, reservation, request, actor: ACTORS.shelter, now: new Date().toISOString() });
+      setWorkspace((current) => ({
         ...current,
-        deliveries: current.deliveries.map((item) => item.id === deliveryId ? { ...item, deliveryStatus: "CONFIRMED", receivedAt: new Date().toISOString() } : item),
-        requests: reservation ? current.requests.map((item) => item.id === reservation.requestId ? { ...item, status: "FULFILLED" } : item) : current.requests,
-      };
-    });
-    return { ok: true, message: "Receipt confirmed in the demo session." };
-  }, [workspace.deliveries, workspace.reservations]);
+        deliveries: current.deliveries.map((item) => item.id === deliveryId ? updated.delivery : item),
+        reservations: current.reservations.map((item) => item.id === reservation.id ? updated.reservation : item),
+        requests: current.requests.map((item) => item.id === request.id ? updated.request : item),
+      }));
+      return { ok: true, message: "Receipt confirmed in the demo session." };
+    } catch (error) {
+      const message = error instanceof UshmaError ? error.message : error instanceof Error ? error.message : "Receipt confirmation failed.";
+      return { ok: false, message };
+    }
+  }, [workspace.deliveries, workspace.reservations, workspace.requests]);
 
-  const value = useMemo(() => ({ workspace, addDonation, addRequest, claimAssignment, updateDelivery, confirmReceipt }), [workspace, addDonation, addRequest, claimAssignment, updateDelivery, confirmReceipt]);
+  const cancelReservationAction = useCallback((reservationId: string): WorkspaceActionResult => {
+    const reservation = workspace.reservations.find((item) => item.id === reservationId);
+    const inventory = reservation && workspace.inventory.find((item) => item.id === reservation.inventoryId);
+    const request = reservation && workspace.requests.find((item) => item.id === reservation.requestId);
+    if (!reservation || !inventory || !request) return { ok: false, message: "Demo reservation was not found." };
+    try {
+      const delivery = workspace.deliveries.find((item) => item.reservationId === reservation.id);
+      const updated = cancelReservation({ inventory, request, reservation, delivery, actor: ACTORS.volunteer, now: new Date().toISOString() });
+      setWorkspace((current) => ({
+        ...current,
+        inventory: current.inventory.map((item) => item.id === inventory.id ? updated.inventory : item),
+        donations: current.donations.map((item) => item.id === inventory.donationId
+          ? { ...item, allocatedQuantity: Math.max(0, item.allocatedQuantity - reservation.quantity), status: item.allocatedQuantity <= reservation.quantity ? "AVAILABLE" : "PARTIALLY_ALLOCATED", updatedAt: updated.inventory.updatedAt, version: item.version + 1 }
+          : item),
+        requests: current.requests.map((item) => item.id === request.id ? updated.request : item),
+        reservations: current.reservations.map((item) => item.id === reservation.id ? updated.reservation : item),
+        deliveries: updated.deliveryToDeleteId ? current.deliveries.filter((item) => item.id !== updated.deliveryToDeleteId) : current.deliveries,
+      }));
+      return { ok: true, message: "Reservation cancelled in the demo session; sample stock was released." };
+    } catch (error) {
+      return { ok: false, message: error instanceof Error ? error.message : "Reservation cancellation failed." };
+    }
+  }, [workspace.deliveries, workspace.inventory, workspace.requests, workspace.reservations]);
+
+  const value = useMemo(() => ({ workspace, addDonation, addRequest, claimAssignment, updateDelivery, confirmReceipt, cancelReservation: cancelReservationAction }), [workspace, addDonation, addRequest, claimAssignment, updateDelivery, confirmReceipt, cancelReservationAction]);
   return <WorkspaceContext.Provider value={value}>{children}</WorkspaceContext.Provider>;
 }
