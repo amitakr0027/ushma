@@ -3,7 +3,8 @@ export type ItemCategory = (typeof ITEM_CATEGORIES)[number];
 
 export const USER_ROLES = ["DONOR", "SHELTER", "VOLUNTEER", "ADMIN"] as const;
 export type UserRole = (typeof USER_ROLES)[number];
-export type SelfAssignableRole = Exclude<UserRole, "ADMIN">;
+export const SELF_ASSIGNABLE_ROLES = ["DONOR", "SHELTER", "VOLUNTEER"] as const;
+export type SelfAssignableRole = (typeof SELF_ASSIGNABLE_ROLES)[number];
 export type AccountStatus = "PENDING" | "ACTIVE" | "SUSPENDED";
 export type DonationCondition = "NEW" | "GENTLY_USED" | "GOOD";
 export type DonationStatus = "AVAILABLE" | "PARTIALLY_ALLOCATED" | "ALLOCATED" | "DELIVERED";
