@@ -1,22 +1,26 @@
-import { createApiClient, type AccessTokenSource } from "@/lib/api/client";
-import type { CreateDeliveryProofUploadInput, CreateDonationInput, CreateRequestInput, UshmaService } from "@/lib/services/contracts";
-import type { Delivery, Donation, Inventory, InventoryMatch, Reservation, ShelterRequest, User, UserRole } from "@/types";
+import { createApiClient } from "@/lib/api/client";
+import type {
+  AuthorizedProofRead,
+  CreateDeliveryProofUploadInput,
+  CreateDonationInput,
+  CreateRequestInput,
+  DeliveryProofUpload,
+  UshmaService,
+} from "@/lib/services/contracts";
+import type { Delivery, Donation, Inventory, InventoryMatch, Reservation, ShelterRequest, User } from "@/types";
 
 function idempotencyHeaders(key: string): HeadersInit {
   if (!key.trim() || key.length > 200) throw new Error("A valid Idempotency-Key is required for this operation.");
   return { "Idempotency-Key": key };
 }
 
-/** Typed REST adapter for the future API Gateway/Lambda service; never used by the demo provider. */
-export function createUshmaApiService(tokenSource: AccessTokenSource): UshmaService {
-  const api = createApiClient(tokenSource);
+/** Typed same-origin BFF adapter; it is independent from the preserved demo provider. */
+export function createUshmaApiService(): UshmaService {
+  const api = createApiClient();
   const json = (value: unknown) => JSON.stringify(value);
 
   return {
-    users: {
-      getCurrent: () => api.request<User>("/users/me"),
-      listByRole: (role: UserRole) => api.request<User[]>(`/admin/users?role=${encodeURIComponent(role)}`),
-    },
+    users: { getCurrent: () => api.request<User>("/users/me") },
     donations: {
       listMine: () => api.request<{ items: Donation[]; nextToken: string | null }>("/donations"),
       create: (input: CreateDonationInput, key: string) => api.request<{ donation: Donation; inventory: Inventory }>("/donations", { method: "POST", headers: idempotencyHeaders(key), body: json(input) }),
@@ -29,14 +33,17 @@ export function createUshmaApiService(tokenSource: AccessTokenSource): UshmaServ
       create: (input: CreateRequestInput, key: string) => api.request<ShelterRequest>("/shelter-requests", { method: "POST", headers: idempotencyHeaders(key), body: json(input) }),
     },
     reservations: {
-      listAvailableAssignments: () => api.request<{ items: Reservation[]; nextToken: string | null }>("/assignments"),
+      listAvailableAssignments: () => api.request<{ items: import("@/lib/services/contracts").AssignmentSummary[]; nextToken: string | null }>("/assignments"),
       claim: (input, key) => api.request<Reservation>("/reservations", { method: "POST", headers: idempotencyHeaders(key), body: json(input) }),
       cancel: (reservationId, key) => api.request<Reservation>(`/reservations/${encodeURIComponent(reservationId)}/cancel`, { method: "POST", headers: idempotencyHeaders(key), body: json({}) }),
     },
     delivery: {
+      listMine: () => api.request<{ items: Delivery[]; nextToken: string | null }>("/deliveries"),
       create: (input, key) => api.request<Delivery>("/deliveries", { method: "POST", headers: idempotencyHeaders(key), body: json(input) }),
-      updateStatus: (input) => api.request<Delivery>(`/deliveries/${encodeURIComponent(input.deliveryId)}`, { method: "PATCH", headers: { "If-Match": String(input.expectedVersion) }, body: json({ status: input.status }) }),
-      createProofUpload: (input: CreateDeliveryProofUploadInput) => api.request<{ uploadUrl: string; proofImageKey: string }>(`/deliveries/${encodeURIComponent(input.deliveryId)}/proof-upload`, { method: "POST", body: json({ fileName: input.fileName, contentType: input.contentType, sizeBytes: input.sizeBytes }) }),
+      updateStatus: (input, key) => api.request<Delivery>(`/deliveries/${encodeURIComponent(input.deliveryId)}`, { method: "PATCH", headers: { ...idempotencyHeaders(key), "If-Match": String(input.expectedVersion) }, body: json({ status: input.status }) }),
+      createProofUpload: (input: CreateDeliveryProofUploadInput, key: string) => api.request<DeliveryProofUpload>(`/deliveries/${encodeURIComponent(input.deliveryId)}/proof-upload`, { method: "POST", headers: idempotencyHeaders(key), body: json({ fileName: input.fileName, contentType: input.contentType, sizeBytes: input.sizeBytes }) }),
+      finalizeProof: (input, key) => api.request<Delivery>(`/deliveries/${encodeURIComponent(input.deliveryId)}/proof-upload/finalize`, { method: "POST", headers: idempotencyHeaders(key), body: json({ uploadId: input.uploadId }) }),
+      getAuthorizedProof: (deliveryId) => api.request<AuthorizedProofRead>(`/deliveries/${encodeURIComponent(deliveryId)}/proof`),
       confirmReceipt: (input, key) => api.request<Delivery>(`/deliveries/${encodeURIComponent(input.deliveryId)}/confirm`, { method: "POST", headers: { ...idempotencyHeaders(key), "If-Match": String(input.expectedVersion) }, body: json({}) }),
     },
   };

@@ -6,6 +6,7 @@ export type UserRole = (typeof USER_ROLES)[number];
 export const SELF_ASSIGNABLE_ROLES = ["DONOR", "SHELTER", "VOLUNTEER"] as const;
 export type SelfAssignableRole = (typeof SELF_ASSIGNABLE_ROLES)[number];
 export type AccountStatus = "PENDING" | "ACTIVE" | "SUSPENDED";
+export type OrganizationApprovalStatus = "PENDING" | "APPROVED" | "REJECTED";
 export type DonationCondition = "NEW" | "GENTLY_USED" | "GOOD";
 export type DonationStatus = "AVAILABLE" | "PARTIALLY_ALLOCATED" | "ALLOCATED" | "DELIVERED";
 export type RequestUrgency = "LOW" | "MEDIUM" | "HIGH" | "CRITICAL";
@@ -26,6 +27,7 @@ export interface User {
   email: string;
   role: UserRole;
   accountStatus: AccountStatus;
+  organizationApprovalStatus?: OrganizationApprovalStatus;
   organizationName?: string;
   location?: ServiceLocation;
   createdAt: string;
@@ -98,11 +100,13 @@ export interface Reservation {
 }
 
 export interface Delivery {
+  /** In the AWS API and persistence model, this is the linked reservation ID. */
   id: string;
   reservationId: string;
   volunteerId: string;
   deliveryStatus: DeliveryStatus;
-  proofImageKey?: string;
+  /** Private server-assigned S3 object key; never accepted from a browser request. */
+  proofObjectKey?: string;
   completedAt?: string;
   receivedAt?: string;
   createdAt: string;

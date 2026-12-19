@@ -1,4 +1,4 @@
-import type { ConfirmReceiptInput, CreateDeliveryInput, CreateDonationInput, CreateRequestInput, CreateReservationInput, UpdateDeliveryStatusInput } from "@/lib/services/contracts";
+import type { ConfirmReceiptInput, CreateDeliveryInput, CreateDeliveryProofUploadInput, CreateDonationInput, CreateRequestInput, CreateReservationInput, FinalizeDeliveryProofInput, UpdateDeliveryStatusInput } from "@/lib/services/contracts";
 import { ITEM_CATEGORIES } from "../../types/domain.ts";
 import type { DonationCondition, RequestUrgency, ServiceLocation } from "@/types";
 
@@ -92,19 +92,59 @@ export function validateDeliveryCreation(input: unknown): ValidationResult<Creat
   return { ok: true, value: { reservationId: input.reservationId } };
 }
 
-export function validateDeliveryStatusTransition(input: unknown): ValidationResult<UpdateDeliveryStatusInput> {
-  if (!record(input) || !hasOnlyKeys(input, ["deliveryId", "status", "expectedVersion"])) {
-    return { ok: false, message: "Delivery update fields are invalid or include fields the server assigns." };
+export function validateProofUploadRequest(input: unknown, deliveryId: unknown): ValidationResult<CreateDeliveryProofUploadInput> {
+  if (!record(input) || !hasOnlyKeys(input, ["fileName", "contentType", "sizeBytes"]) || !validId(deliveryId)
+    || typeof input.fileName !== "string" || input.fileName.trim().length < 1 || input.fileName.length > 255
+    || typeof input.contentType !== "string" || input.contentType.trim().length < 1 || input.contentType.length > 128
+    || !Number.isSafeInteger(input.sizeBytes) || Number(input.sizeBytes) < 1) {
+    return { ok: false, message: "Proof upload metadata is invalid." };
   }
-  if (!validId(input.deliveryId) || !["PICKED_UP", "IN_TRANSIT", "DELIVERED"].includes(String(input.status)) || !version(input.expectedVersion)) {
-    return { ok: false, message: "Choose a valid delivery and legal progress status." };
-  }
-  return { ok: true, value: { deliveryId: input.deliveryId, status: input.status as UpdateDeliveryStatusInput["status"], expectedVersion: input.expectedVersion } };
+  return { ok: true, value: { deliveryId, fileName: input.fileName, contentType: input.contentType, sizeBytes: Number(input.sizeBytes) } };
 }
 
+export function validateProofFinalizeRequest(input: unknown, deliveryId: unknown): ValidationResult<FinalizeDeliveryProofInput> {
+  if (!record(input) || !hasOnlyKeys(input, ["uploadId"]) || !validId(deliveryId)
+    || typeof input.uploadId !== "string" || !validId(input.uploadId)) {
+    return { ok: false, message: "A valid server-issued proof upload reference is required." };
+  }
+  return { ok: true, value: { deliveryId, uploadId: input.uploadId } };
+}
+
+export function validateDeliveryStatusTransition(input: unknown, deliveryId?: unknown, ifMatch?: unknown): ValidationResult<UpdateDeliveryStatusInput> {
+  if (!record(input) || !hasOnlyKeys(input, ["status"]) || !validId(deliveryId) || !versionHeader(ifMatch)
+    || !["PICKED_UP", "IN_TRANSIT", "DELIVERED"].includes(String(input.status))) {
+    return { ok: false, message: "Choose a valid delivery and legal progress status." };
+  }
+  return { ok: true, value: { deliveryId, status: input.status as UpdateDeliveryStatusInput["status"], expectedVersion: parseVersionHeader(ifMatch) } };
+}
+
+/** Domain-level shape retained for the local workflow tests/demo. */
 export function validateReceiptConfirmation(input: unknown): ValidationResult<ConfirmReceiptInput> {
   if (!record(input) || !hasOnlyKeys(input, ["deliveryId", "expectedVersion"]) || !validId(input.deliveryId) || !version(input.expectedVersion)) {
     return { ok: false, message: "A valid delivery ID and version are required." };
   }
   return { ok: true, value: { deliveryId: input.deliveryId, expectedVersion: input.expectedVersion } };
+}
+
+/** HTTP contract: empty body, path ID, If-Match header and idempotency header. */
+export function validateReceiptConfirmationRequest(input: unknown, deliveryId: unknown, ifMatch: unknown): ValidationResult<ConfirmReceiptInput> {
+  if (!record(input) || !hasOnlyKeys(input, []) || !validId(deliveryId) || !versionHeader(ifMatch)) {
+    return { ok: false, message: "A valid delivery ID and version are required." };
+  }
+  return { ok: true, value: { deliveryId, expectedVersion: parseVersionHeader(ifMatch) } };
+}
+
+export function validateIdempotencyKey(value: unknown): ValidationResult<string> {
+  if (typeof value !== "string" || value.length < 1 || value.length > 200 || value.trim() !== value || /[\r\n]/.test(value)) {
+    return { ok: false, message: "A valid Idempotency-Key header is required." };
+  }
+  return { ok: true, value };
+}
+
+function versionHeader(value: unknown): boolean {
+  return typeof value === "string" && /^(0|[1-9]\d*)$/.test(value) && version(Number(value));
+}
+
+function parseVersionHeader(value: unknown): number {
+  return Number(value);
 }

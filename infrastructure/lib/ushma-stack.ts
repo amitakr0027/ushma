@@ -1,8 +1,6 @@
 import { CfnOutput, Stack, StackProps, Tags } from 'aws-cdk-lib';
 import { UserPool, UserPoolClient, UserPoolOperation, UserPoolResourceServer, ResourceServerScope, UserPoolGroup, AccountRecovery, OAuthScope } from 'aws-cdk-lib/aws-cognito';
-import { HttpApi, HttpMethod, CorsHttpMethod, PayloadFormatVersion, HttpStage } from 'aws-cdk-lib/aws-apigatewayv2';
-import { HttpJwtAuthorizer } from 'aws-cdk-lib/aws-apigatewayv2-authorizers';
-import { HttpLambdaIntegration } from 'aws-cdk-lib/aws-apigatewayv2-integrations';
+import { CfnAuthorizer, HttpApi, CorsHttpMethod, HttpStage } from 'aws-cdk-lib/aws-apigatewayv2';
 import { BlockPublicAccess, Bucket, BucketEncryption, ObjectOwnership, HttpMethods, LifecycleRule } from 'aws-cdk-lib/aws-s3';
 import { Duration, RemovalPolicy } from 'aws-cdk-lib';
 import { Construct } from 'constructs';
@@ -98,10 +96,6 @@ export class UshmaStack extends Stack {
     const functions = new BackendFunctionsConstruct(this, 'BackendFunctions', environment, tables, proofBucket.bucketArn).functions;
     userPool.addTrigger(UserPoolOperation.POST_CONFIRMATION, functions.profileBootstrap);
 
-    const issuer = `https://cognito-idp.${environment.region}.amazonaws.com/${userPool.userPoolId}`;
-    const authorizer = new HttpJwtAuthorizer('CognitoJwtAuthorizer', issuer, {
-      jwtAudience: [appClient.userPoolClientId],
-    });
     const api = new HttpApi(this, 'BackendApi', {
       apiName: resourceName(environment.stage, 'api'),
       description: 'Authenticated Ushma backend API foundation.',
@@ -113,39 +107,24 @@ export class UshmaStack extends Stack {
         maxAge: Duration.minutes(10),
       },
     });
+    new CfnAuthorizer(this, 'CognitoJwtAuthorizer', {
+      apiId: api.apiId,
+      name: resourceName(environment.stage, 'jwt-authorizer'),
+      authorizerType: 'JWT',
+      identitySource: ['$request.header.Authorization'],
+      jwtConfiguration: {
+        audience: [appClient.userPoolClientId],
+        issuer: `https://cognito-idp.${environment.region}.amazonaws.com/${userPool.userPoolId}`,
+      },
+    });
     new HttpStage(this, 'DefaultApiStage', {
       httpApi: api,
       stageName: '$default',
       autoDeploy: true,
       throttle: { rateLimit: environment.apiRateLimit, burstLimit: environment.apiBurstLimit },
     });
-    const integrate = (path: string, method: HttpMethod, fn: typeof functions.donations, scope: 'read' | 'write'): void => {
-      api.addRoutes({
-        path,
-        methods: [method],
-        integration: new HttpLambdaIntegration(`${fn.node.id}${method}${path.replace(/[^A-Za-z0-9]/g, '')}`, fn, {
-          payloadFormatVersion: PayloadFormatVersion.VERSION_2_0,
-          scopePermissionToRoute: true,
-        }),
-        authorizer,
-        authorizationScopes: [`ushma-api/${scope}`],
-      });
-    };
-
-    integrate('/donations', HttpMethod.GET, functions.donations, 'read');
-    integrate('/donations', HttpMethod.POST, functions.donations, 'write');
-    integrate('/shelter-requests', HttpMethod.GET, functions.shelterRequests, 'read');
-    integrate('/shelter-requests', HttpMethod.POST, functions.shelterRequests, 'write');
-    integrate('/inventory', HttpMethod.GET, functions.matcher, 'read');
-    integrate('/assignments', HttpMethod.GET, functions.matcher, 'read');
-    integrate('/reservations', HttpMethod.POST, functions.reservations, 'write');
-    integrate('/reservations/{id}/cancel', HttpMethod.POST, functions.reservations, 'write');
-    integrate('/deliveries', HttpMethod.GET, functions.deliveries, 'read');
-    integrate('/deliveries', HttpMethod.POST, functions.deliveries, 'write');
-    integrate('/deliveries/{id}', HttpMethod.PATCH, functions.deliveries, 'write');
-    integrate('/deliveries/{id}/confirm', HttpMethod.POST, functions.deliveries, 'write');
-    integrate('/deliveries/{id}/proof-upload', HttpMethod.POST, functions.proof, 'write');
-    integrate('/deliveries/{id}/proof-upload/finalize', HttpMethod.POST, functions.proof, 'write');
+    // Route integrations remain disabled until a shared Lambda wrapper performs profile,
+    // role, approval, and resource-ownership authorization before business handlers run.
 
     new CfnOutput(this, 'Region', { value: environment.region });
     new CfnOutput(this, 'UserPoolId', { value: userPool.userPoolId });

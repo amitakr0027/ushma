@@ -6,6 +6,7 @@ export type UshmaErrorCode =
   | "STATE_CONFLICT"
   | "INSUFFICIENT_INVENTORY"
   | "IDEMPOTENCY_CONFLICT"
+  | "RATE_LIMITED"
   | "INTERNAL_ERROR";
 
 const HTTP_STATUS: Record<UshmaErrorCode, number> = {
@@ -16,6 +17,7 @@ const HTTP_STATUS: Record<UshmaErrorCode, number> = {
   STATE_CONFLICT: 409,
   INSUFFICIENT_INVENTORY: 409,
   IDEMPOTENCY_CONFLICT: 409,
+  RATE_LIMITED: 429,
   INTERNAL_ERROR: 500,
 };
 
@@ -24,32 +26,49 @@ export class UshmaError extends Error {
   readonly requestId?: string;
   readonly status: number;
 
-  constructor(code: UshmaErrorCode, message: string, requestId?: string) {
+  readonly details?: Record<string, string[]>;
+
+  constructor(code: UshmaErrorCode, message: string, requestId?: string, details?: Record<string, string[]>) {
     super(message);
     this.name = "UshmaError";
     this.code = code;
     this.requestId = requestId;
+    this.details = details;
     this.status = HTTP_STATUS[code];
   }
 }
 
-export interface ApiSuccess<T> {
-  data: T;
-  requestId: string;
-}
-
 export interface ApiErrorBody {
-  error: {
-    code: UshmaErrorCode;
-    message: string;
-    details?: Record<string, string[]>;
-  };
+  code: UshmaErrorCode;
+  message: string;
   requestId: string;
+  details?: Record<string, string[]>;
 }
 
-export type ApiResponse<T> = ApiSuccess<T> | ApiErrorBody;
+/** Domain successes use the resource response described by the API contract. */
+export type ApiResponse<T> = T | ApiErrorBody;
+
+const ERROR_CODES: readonly UshmaErrorCode[] = [
+  "VALIDATION_ERROR", "AUTHENTICATION_REQUIRED", "PERMISSION_DENIED", "RESOURCE_NOT_FOUND",
+  "STATE_CONFLICT", "INSUFFICIENT_INVENTORY", "IDEMPOTENCY_CONFLICT", "RATE_LIMITED", "INTERNAL_ERROR",
+];
+
+export function isApiErrorBody(value: unknown): value is ApiErrorBody {
+  if (typeof value !== "object" || value === null) return false;
+  const candidate = value as Record<string, unknown>;
+  return typeof candidate.code === "string"
+    && ERROR_CODES.includes(candidate.code as UshmaErrorCode)
+    && typeof candidate.message === "string"
+    && typeof candidate.requestId === "string"
+    && (candidate.details === undefined || (typeof candidate.details === "object" && candidate.details !== null && !Array.isArray(candidate.details)));
+}
 
 /** Build a safe API error envelope. Stack traces and internal persistence keys are never included. */
 export function toApiErrorBody(error: UshmaError, requestId: string): ApiErrorBody {
-  return { error: { code: error.code, message: error.message }, requestId };
+  return {
+    code: error.code,
+    message: error.message,
+    requestId,
+    ...(error.details ? { details: error.details } : {}),
+  };
 }
