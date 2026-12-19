@@ -9,6 +9,7 @@ import { resourceName } from './resource-names';
 
 export interface BackendFunctions {
   readonly profileBootstrap: NodejsFunction;
+  readonly users: NodejsFunction;
   readonly donations: NodejsFunction;
   readonly shelterRequests: NodejsFunction;
   readonly matcher: NodejsFunction;
@@ -55,6 +56,9 @@ export class BackendFunctionsConstruct extends Construct {
     const profileBootstrap = create('ProfileBootstrap', 'postConfirmation');
     allow(profileBootstrap, ['dynamodb:PutItem'], tableArn('users'));
 
+    const users = create('UsersApi');
+    allow(users, ['dynamodb:GetItem'], tableArn('users'));
+
     const donations = create('DonationsApi');
     allow(donations, ['dynamodb:GetItem'], tableArn('users', 'donations', 'inventory', 'idempotency'));
     allow(donations, ['dynamodb:Query'], tableAndIndexArns('donations'));
@@ -88,6 +92,6 @@ export class BackendFunctionsConstruct extends Construct {
     allow(proof, ['dynamodb:UpdateItem'], tableArn('deliveries'));
     allow(proof, ['s3:PutObject', 's3:GetObject'], [`${proofBucketArn}/proof/*`]);
 
-    this.functions = { profileBootstrap, donations, shelterRequests, matcher, reservations, deliveries, proof };
+    this.functions = { profileBootstrap, users, donations, shelterRequests, matcher, reservations, deliveries, proof };
   }
 }

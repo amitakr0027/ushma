@@ -51,7 +51,7 @@ Reloading the page resets every preview interaction. Use `/dashboard` to choose 
 - `AuthProvider` in `src/lib/auth` defines the Cognito-facing contract without a fake sign-in implementation.
 - `UshmaService` in `src/lib/services/contracts.ts` is the typed application API. `createUshmaApiService` maps it to future API Gateway endpoints through `src/lib/api/client.ts`.
 - Dashboard views depend on the `WorkspaceStore` view-model contract through `useWorkspace`. `DemoWorkspaceProvider` supplies the session-only preview implementation; a production provider can adapt `UshmaService` without changing the role screens.
-- The API client reads only `NEXT_PUBLIC_API_URL` and accepts an access-token provider. Lambda must verify the Cognito identity, role, ownership and request schema on every protected operation.
+- The future API adapter calls same-origin Next.js BFF routes. Cognito tokens stay in server-set HttpOnly cookies; API Gateway and Lambda remain responsible for token and profile authorization checks. Server-only OAuth configuration is documented in `.env.example` and `docs/phase-5b-1-api-auth-foundation.md`.
 - Proof selection is a local filename preview. The S3 contract expects a short-lived upload URL; this project does not request or use one yet.
 
 ## Design and accessibility
@@ -76,4 +76,4 @@ flowchart LR
 
 ## AWS and deployment
 
-There is no deployed environment or AWS infrastructure in AWS yet. A local CDK foundation now lives in [`infrastructure/README.md`](infrastructure/README.md) for the approved `ap-south-1` (Mumbai) architecture. It defines Cognito, API Gateway, Lambda, DynamoDB, and private S3 resources, but it does not implement production authentication or domain handlers. Before provisioning cloud resources, confirm their expected cost and configure AWS access. `.env.example` contains public client configuration placeholders only; it contains no credentials. Authoritative matching and atomic inventory reservations remain future integration work.
+There is no deployed environment or AWS infrastructure in AWS yet. A local CDK foundation now lives in [`infrastructure/README.md`](infrastructure/README.md) for the approved `ap-south-1` (Mumbai) architecture. The Phase 5B.1 local OAuth/BFF and API contract foundation is documented in [`docs/phase-5b-1-api-auth-foundation.md`](docs/phase-5b-1-api-auth-foundation.md); it does not make AWS authentication or domain workflows live. `.env.example` contains empty server-only configuration names and no credentials. Authoritative matching and atomic inventory reservations remain future integration work.

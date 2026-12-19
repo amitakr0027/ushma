@@ -1,6 +1,6 @@
 # Ushma CDK backend foundation
 
-This is an isolated AWS CDK v2 TypeScript application for the Phase 3B backend. The root Next.js project remains the website; Amplify Gen 3 hosting is not configured here. This package contains infrastructure foundations only. API Lambda endpoints return `NOT_IMPLEMENTED`, and the Cognito post-confirmation trigger currently passes through its event without creating a user profile. No AWS resources are live.
+This is an isolated AWS CDK v2 TypeScript application for the Phase 3B backend. The root Next.js project remains the website; Amplify Gen 3 hosting is not configured here. This package contains infrastructure foundations only. API Lambda endpoints require API Gateway authorizer claims with `token_use=access` and a subject, then return a standardized unavailable-operation error; the Cognito post-confirmation trigger currently passes through its event without creating a user profile. No AWS resources are live.
 
 ## Folder structure
 
@@ -62,7 +62,7 @@ No access keys, client secrets, account identifiers, or AWS credentials belong i
 
 - **Region and naming:** `ap-south-1`; stage-scoped names and `Application`, `Environment`, `ManagedBy`, and `CostCenter` tags.
 - **Cognito:** email sign-in and verification, email recovery, 12-character password policy, self-registration, an operator-managed `ADMINS` group, and a confidential OAuth authorization-code client. The client requests `openid`, `email`, and `ushma-api/read` / `ushma-api/write`. Authorization-code flow supports PKCE; the callback client and BFF are not implemented in this phase. No password or custom auth flow is enabled.
-- **HTTP API:** Cognito JWT issuer and app-client audience; every route requires a read or write resource-server scope. The `$default` stage applies configured rate and burst throttles. Lambda authorization still must check the verified access-token claim, load the active user record, enforce role/ownership, and ignore supplied owner IDs. CORS is exact-origin only.
+- **HTTP API:** Cognito JWT authorizer configuration, resource-server scopes, and a throttled `$default` stage are defined. No API routes are integrated while the shared Lambda authorization wrapper is absent. Do not attach business handlers until each request requires API Gateway `token_use=access` and `sub`, loads the active Users profile, enforces role/approval/ownership, and ignores supplied owner IDs. CORS is exact-origin only.
 - **Lambdas:** Node.js 22 `NodejsFunction` foundations for profile bootstrap, donations, shelter requests, matching, reservations, deliveries, and proof. API routes use scoped API Gateway invoke permissions. Domain behavior is intentionally not implemented.
 - **S3:** private proof bucket with all Block Public Access controls, SSE-S3 encryption, bucket-owner-enforced ownership, TLS-only bucket policy, exact-origin CORS, and configured expiration under `proof/`. Versioning, ACLs, public reads, and bucket listing are disabled.
 - **DynamoDB:** on-demand tables with deletion protection and retained removal policy. PITR is opt-in for cost control. No TTL is configured: the architecture makes TTL optional and prohibits treating TTL as an idempotency lock. Idempotency records need stable replay markers and retention rules before production.

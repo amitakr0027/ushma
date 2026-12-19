@@ -1,4 +1,4 @@
-import type { Delivery, Donation, Inventory, InventoryMatch, Reservation, ServiceLocation, ShelterRequest, User, UserRole } from "@/types";
+import type { Delivery, Donation, Inventory, InventoryMatch, Reservation, ServiceLocation, ShelterRequest, User } from "@/types";
 
 export interface CreateDonationInput {
   itemType: Donation["itemType"];
@@ -33,6 +33,13 @@ export interface UpdateDeliveryStatusInput {
   expectedVersion: number;
 }
 
+export interface AssignmentSummary {
+  request: Pick<ShelterRequest, "id" | "itemType" | "requestedQuantity" | "reservedQuantity" | "fulfilledQuantity" | "urgency" | "beneficiaryCount" | "status" | "createdAt"> & {
+    location: Pick<ServiceLocation, "serviceArea">;
+  };
+  inventory: InventoryMatch;
+}
+
 export interface ConfirmReceiptInput {
   deliveryId: string;
   expectedVersion: number;
@@ -50,10 +57,27 @@ export interface CreateDeliveryProofUploadInput {
   sizeBytes: number;
 }
 
+export interface FinalizeDeliveryProofInput {
+  deliveryId: string;
+  /** Opaque server-issued upload reference. The browser never chooses an S3 object key. */
+  uploadId: string;
+}
+
+export interface DeliveryProofUpload {
+  uploadUrl: string;
+  fields: Record<string, string>;
+  uploadId: string;
+  expiresAt: string;
+}
+
+export interface AuthorizedProofRead {
+  url: string;
+  expiresAt: string;
+}
+
 export interface UshmaService {
   users: {
     getCurrent(): Promise<User>;
-    listByRole(role: UserRole): Promise<User[]>;
   };
   donations: {
     listMine(): Promise<Page<Donation>>;
@@ -67,14 +91,17 @@ export interface UshmaService {
     create(input: CreateRequestInput, idempotencyKey: string): Promise<ShelterRequest>;
   };
   reservations: {
-    listAvailableAssignments(): Promise<Page<Reservation>>;
+    listAvailableAssignments(): Promise<Page<AssignmentSummary>>;
     claim(input: CreateReservationInput, idempotencyKey: string): Promise<Reservation>;
     cancel(reservationId: string, idempotencyKey: string): Promise<Reservation>;
   };
   delivery: {
+    listMine(): Promise<Page<Delivery>>;
     create(input: CreateDeliveryInput, idempotencyKey: string): Promise<Delivery>;
-    updateStatus(input: UpdateDeliveryStatusInput): Promise<Delivery>;
-    createProofUpload(input: CreateDeliveryProofUploadInput): Promise<{ uploadUrl: string; proofImageKey: string }>;
+    updateStatus(input: UpdateDeliveryStatusInput, idempotencyKey: string): Promise<Delivery>;
+    createProofUpload(input: CreateDeliveryProofUploadInput, idempotencyKey: string): Promise<DeliveryProofUpload>;
+    finalizeProof(input: FinalizeDeliveryProofInput, idempotencyKey: string): Promise<Delivery>;
+    getAuthorizedProof(deliveryId: string): Promise<AuthorizedProofRead>;
     confirmReceipt(input: ConfirmReceiptInput, idempotencyKey: string): Promise<Delivery>;
   };
 }

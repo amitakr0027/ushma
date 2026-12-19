@@ -140,7 +140,7 @@ test('keeps S3 private, encrypted, TLS-only and retention-limited', () => {
   });
 });
 
-test('requires JWT authorizer and a resource-server scope on every API route', () => {
+test('keeps API business routes disabled until the shared authorization wrapper is ready', () => {
   const { template } = fixture;
   template.hasResourceProperties('AWS::ApiGatewayV2::Stage', {
     StageName: '$default',
@@ -157,12 +157,7 @@ test('requires JWT authorizer and a resource-server scope on every API route', (
     JwtConfiguration: { Audience: [Match.anyValue()], Issuer: Match.anyValue() },
   });
   const routes = template.findResources('AWS::ApiGatewayV2::Route');
-  assert.equal(Object.keys(routes).length, 14);
-  for (const route of Object.values(routes) as any[]) {
-    assert.equal(route.Properties.AuthorizationType, 'JWT');
-    assert.ok(route.Properties.AuthorizerId);
-    assert.match(route.Properties.AuthorizationScopes.join(','), /^ushma-api\/(read|write)$/);
-  }
+  assert.equal(Object.keys(routes).length, 0);
 });
 
 test('limits Lambda data and proof IAM resources and has no broad DynamoDB or bucket listing grants', () => {
