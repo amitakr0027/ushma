@@ -1,5 +1,9 @@
 node_modules/
 .next/
+infrastructure/node_modules/
+infrastructure/cdk.out/
+infrastructure/.npm-cache/
+infrastructure/.env
 out/
 coverage/
 *.tsbuildinfo

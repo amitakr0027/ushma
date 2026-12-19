@@ -76,4 +76,4 @@ flowchart LR
 
 ## AWS and deployment
 
-There is no deployed environment or AWS infrastructure in this workspace yet. The intended region from the brief is `ap-south-1` (Mumbai). Before provisioning cloud resources, confirm their expected cost and configure AWS access. `.env.example` contains public client configuration placeholders only; it contains no credentials. Cognito, API Gateway, Lambda, DynamoDB, S3, authoritative matching and atomic inventory reservations remain future integration work.
+There is no deployed environment or AWS infrastructure in AWS yet. A local CDK foundation now lives in [`infrastructure/README.md`](infrastructure/README.md) for the approved `ap-south-1` (Mumbai) architecture. It defines Cognito, API Gateway, Lambda, DynamoDB, and private S3 resources, but it does not implement production authentication or domain handlers. Before provisioning cloud resources, confirm their expected cost and configure AWS access. `.env.example` contains public client configuration placeholders only; it contains no credentials. Authoritative matching and atomic inventory reservations remain future integration work.
